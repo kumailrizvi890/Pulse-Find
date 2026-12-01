@@ -19,7 +19,11 @@ import {
   CLOSED,
   contactResponseRate,
   daysBetween,
+  hasAction,
   hasOA,
+  isActionable,
+  isAssessmentAction,
+  isExpiredAssessment,
   OFFER_STAGE,
   parseISO,
   reachedInterview,
@@ -82,6 +86,9 @@ function fmtDay(s: ISODate | null): string {
 
 function duePhrase(app: Application, today: ISODate): string {
   if (!app.action_due) return "No due date is set for it.";
+  if (isExpiredAssessment(app, today)) {
+    return `Its deadline was ${fmtDay(app.action_due)}, so that window has closed and it is off your waiting list. Nothing left to do on that one.`;
+  }
   const d = daysBetween(today, app.action_due);
   if (d < 0) return `It was due ${fmtDay(app.action_due)}, ${-d} day${-d === 1 ? "" : "s"} overdue.`;
   if (d === 0) return `It is due today, ${fmtDay(app.action_due)}.`;
@@ -343,7 +350,7 @@ function generalNetworkingLink(ctx: GeneralChatContext): ChatLink {
 }
 
 function waitingApps(ctx: GeneralChatContext): Application[] {
-  return ctx.apps.filter((a) => a.action_needed);
+  return ctx.apps.filter((a) => isActionable(a, ctx.today));
 }
 
 function bySoonestDue(a: Application, b: Application): number {
@@ -384,21 +391,66 @@ export function generalChatGreeting(ctx: GeneralChatContext): ChatMessage {
   return { id: "greeting", role: "assistant", text: lines.join(" ") };
 }
 
+/**
+ * The "why so many expired" question, in the Pulse voice: short answer
+ * first (they piled up because every invite added one and nothing ever
+ * cleared them), the honest split of what is still doable versus gone,
+ * and the fix stated plainly. The expired assessments are counted from
+ * the real data, never guessed.
+ */
+function answerGeneralExpired(ctx: GeneralChatContext): ChatMessage {
+  const withActions = ctx.apps.filter(hasAction);
+  const expired = withActions.filter((a) => isExpiredAssessment(a, ctx.today));
+  const stale = withActions.filter(
+    (a) => !isExpiredAssessment(a, ctx.today) && a.action_due && a.action_due < ctx.today,
+  );
+  const lines = [
+    "Good question, and honestly? That list got messy, so let me clean it up for you right now.",
+  ];
+  if (expired.length > 0) {
+    lines.push(
+      `${expired.length} of those are assessments whose window already closed. A missed invite just sat there forever because nothing ever cleared it, so they stacked up and made the whole list look scarier than it is. Those are gone now, off your list for good. What is past is past, we only chase what you can still grab.`,
+    );
+  } else {
+    lines.push(
+      "None of yours are expired assessments right now, so everything on your list is still something you can actually do.",
+    );
+  }
+  if (stale.length > 0) {
+    lines.push(
+      `The ${stale.length} other${stale.length === 1 ? "" : "s"} that look old are not assessments, so they are not dead, just late: things like replies and half-finished forms that you can still send today.`,
+    );
+  }
+  const stillOpen = ctx.apps.filter(
+    (a) => isAssessmentAction(a) && a.action_due && a.action_due >= ctx.today,
+  );
+  if (stillOpen.length > 0) {
+    const next = stillOpen.sort(bySoonestDue)[0];
+    lines.push(
+      `You do still have ${stillOpen.length} assessment${stillOpen.length === 1 ? "" : "s"} wide open, and the closest one is ${next.company}, due ${fmtDay(next.action_due as ISODate)}. That is the one worth your energy. Want me to walk you through it?`,
+    );
+  } else {
+    lines.push("And you have no assessment deadlines hanging over you right now, which is a nice place to be.");
+  }
+  return { id: "expired-why", role: "assistant", text: lines.join("\n\n"), links: [generalTrackerLink(ctx)] };
+}
+
 function answerGeneralWaiting(ctx: GeneralChatContext): ChatMessage {
   const waiting = [...waitingApps(ctx)].sort(bySoonestDue);
   if (waiting.length === 0) {
     return {
       id: "waiting",
       role: "assistant",
-      text: "Nothing is waiting on you right now. No assessments to finish, no interviews to schedule, no forms half done.",
+      text: "Nothing is waiting on you right now. No assessments to finish, no interviews to schedule, no forms half done. Enjoy the quiet, you earned it.",
       links: [generalTrackerLink(ctx)],
     };
   }
-  const lines = [`${waiting.length} thing${waiting.length === 1 ? "" : "s"} waiting on you:`];
+  const lines = [`Here is what is actually still yours to do, ${waiting.length} thing${waiting.length === 1 ? "" : "s"}:`];
   for (const a of waiting.slice(0, 5)) {
     lines.push(`- ${a.company}${a.role ? `, ${a.role}` : ""}: ${a.action_needed}. ${duePhrase(a, ctx.today)}`);
   }
   if (waiting.length > 5) lines.push(`And ${waiting.length - 5} more in your tracker.`);
+  lines.push("Expired assessments are already off this list, so everything here is still doable. Start with the first one and the rest gets lighter.");
   return { id: "waiting", role: "assistant", text: lines.join("\n"), links: [generalTrackerLink(ctx)] };
 }
 
@@ -1003,6 +1055,10 @@ export function answerGeneralQuestion(question: string, ctx: GeneralChatContext)
   if (/\b(networking|follow[- ]?ups?|contacts?)\b/.test(q)) return answerGeneralContacts(ctx);
   // "Due this week / today / tomorrow" narrows the waiting list to a window.
   if (/\bdue\b/.test(q) && /\b(this week|today|tomorrow|soon|this month)\b/.test(q)) return answerGeneralDueWindow(ctx);
+  // The expired-assessment question gets its own answer: it asks why
+  // the list looks the way it does, so a raw dump of the list (what the
+  // generic waiting handler would give) is exactly the wrong reply.
+  if (/\bexpir/.test(q) || (/\bso many\b/.test(q) && /\b(waiting|overdue|old|past|missed)\b/.test(q))) return answerGeneralExpired(ctx);
   if (/\b(waiting|due|deadline|next|should i|what do i do|to-?do|todo)\b/.test(q)) return answerGeneralWaiting(ctx);
   if (/\b(week|pace|goal|applied this week|progress)\b/.test(q)) return answerGeneralWeek(ctx);
   if (/\b(who|contact|know|people|network|recruiter|follow-?up)\b/.test(q)) return answerGeneralContacts(ctx);

@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import dynamic from "next/dynamic";
+import { useEffect, useRef, useState, type ComponentType } from "react";
 import { PULSE_DOCK_EVENT, PULSE_POKE_EVENT, PULSE_RETURNED_EVENT, PULSE_UNDOCK_EVENT } from "@/lib/pulse-bear-events";
+import type { PulseBear3DProps } from "./PulseBear3D";
 import { trackEvent } from "@/lib/analytics";
 import { PulseSprite } from "@/components/PulseSprite";
 import { morphStates, stateAt } from "@/lib/hero-morph";
@@ -100,23 +100,24 @@ import {
 // pointer, and the sample tracker stays on the right. There is no
 // headline: the bear and the tracker do the talking (the headline
 // was removed Nov 24 2026). three.js lives only in the PulseBear3D
-// chunk, loaded after first paint via next/dynamic with ssr: false,
-// and only when mascot is on. While the chunk loads, a pre-rendered
-// Pulse stands in the same spot, so the hero is never empty
-// starfield waiting on three.js.
-const PulseBear3D = dynamic(() => import("./PulseBear3D"), {
-  ssr: false,
-  // The same pre-rendered bear the WebGL fallback shows, so the stage
-  // holds a bear from the first paint instead of empty starfield
-  // while the three.js chunk loads.
-  loading: () => (
+// chunk, loaded after first paint via a manual dynamic import with
+// ssr: false semantics (this is a client component and the import
+// runs in an effect), and only when mascot is on. The load retries
+// up to 3 times with backoff (Nov 30 2026): a failed chunk fetch
+// used to leave the still placeholder bear up forever, shipless.
+// While the chunk loads, a pre-rendered Pulse stands in the same
+// spot, so the hero is never empty starfield waiting on three.js.
+type PulseBearComponent = ComponentType<PulseBear3DProps>;
+
+function PulseBearPlaceholder() {
+  return (
     <div className="pulse-bear" aria-hidden="true">
       <div className="pulse-bear-fallback">
         <PulseSprite pose="wave" className="h-80 w-80 object-contain" />
       </div>
     </div>
-  ),
-});
+  );
+}
 
 const STATES = morphStates();
 const FONTSHARE_HREF =
@@ -149,6 +150,32 @@ const ECG_DIVIDER_PATH =
 export function HeroCrazy({ mascot = false }: { mascot?: boolean } = {}) {
   const sectionRef = useRef<HTMLElement>(null);
   const pulseStageRef = useRef<HTMLDivElement>(null);
+  const [BearComp, setBearComp] = useState<PulseBearComponent | null>(null);
+
+  // Load the 3D bear chunk, retrying a failed fetch up to 3 times
+  // with backoff before settling for the still placeholder.
+  useEffect(() => {
+    if (!mascot || BearComp) return;
+    let dead = false;
+    let timer = 0;
+    let tries = 0;
+    const load = () => {
+      import("./PulseBear3D")
+        .then((m) => {
+          if (!dead) setBearComp(() => m.default);
+        })
+        .catch(() => {
+          if (dead) return;
+          tries += 1;
+          if (tries <= 3) timer = window.setTimeout(load, 1000 * tries);
+        });
+    };
+    load();
+    return () => {
+      dead = true;
+      window.clearTimeout(timer);
+    };
+  }, [mascot, BearComp]);
 
   // The hand-off (Nov 23 2026): once the hero Pulse is starting to
   // scroll away (under 60% visible, so his pod and its lid are still in
@@ -814,7 +841,7 @@ export function HeroCrazy({ mascot = false }: { mascot?: boolean } = {}) {
           ) : null}
           {mascot ? (
             <div className="hero-pulse-stage" ref={pulseStageRef}>
-              <PulseBear3D followScroll bleedLeft />
+              {BearComp ? <BearComp followScroll bleedLeft /> : <PulseBearPlaceholder />}
             </div>
           ) : null}
           {mascot ? null : (

@@ -76,12 +76,13 @@ describe("task chat greeting", () => {
 });
 
 describe("answerTaskQuestion", () => {
-  it("answers when it is due, with the overdue math", () => {
+  it("answers when it is due, and calls an expired assessment closed instead of overdue", () => {
     const a = answerTaskQuestion("What is due and when?", ctx());
     expect(a.text).toContain("Finish the HackerRank");
     expect(a.text).toContain("in 5 days");
     const overdue = answerTaskQuestion("when is it due", ctx({ today: "2026-11-22" }));
-    expect(overdue.text).toContain("2 days overdue");
+    expect(overdue.text).toContain("window has closed");
+    expect(overdue.text).not.toContain("overdue");
   });
 
   it("answers the link question with the posting link", () => {

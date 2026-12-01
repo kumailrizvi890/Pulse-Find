@@ -145,12 +145,21 @@ const int = (a: Args, k: string, min: number, max: number): number | undefined =
 const today = () => new Date().toISOString().slice(0, 10);
 const daysBetween = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)) / 86_400_000);
 
+// Mirrors isExpiredAssessment in src/lib/metrics.ts: an assessment whose
+// due date has passed is closed-window work, so it is not "waiting on
+// you" anymore and never leads a summary or digest as something missed.
+const ASSESSMENT_WORDS = /assessment|hackerrank|code ?signal|codility|glider|karat|challenge|coding test|online test|\bexam\b|\boa\b/i;
+function isExpiredAssessmentRow(a: AppRow): boolean {
+  if (!a.action_needed || !a.action_due || a.action_due >= today()) return false;
+  return a.status === "OA Received" || ASSESSMENT_WORDS.test(a.action_needed);
+}
+
 function brief(a: AppRow, ghost: number) {
   const quiet = a.last_contact && !CLOSED.includes(a.status) ? daysBetween(a.last_contact, today()) : null;
   return {
     id: a.id, company: a.company, role: a.role, status: a.status, track: a.track,
     date_applied: a.date_applied, last_contact: a.last_contact,
-    waiting_on_you: a.action_needed || null, due: a.action_due,
+    waiting_on_you: isExpiredAssessmentRow(a) ? null : a.action_needed || null, due: a.action_due,
     ghosted: quiet !== null && quiet >= ghost,
     latest_update: a.latest_update || null, link: a.link || null,
   };
@@ -647,10 +656,10 @@ export function dailyDigestPrompt() {
   return `Give me my Pulse Find digest for today.
 
 1. Call get_summary.
-2. Lead with deadlines, in their own section, never buried: every assessment or interview-related action with a due date, soonest first, overdue ones first of all and clearly marked.
+2. Lead with deadlines, in their own section, never buried: every assessment or interview-related action whose due date is still open, soonest first. Skip assessments whose due date has already passed entirely: that window is closed, so never list them as things I missed.
 3. Then list everything else waiting on me (replies, forms, unfinished portals), soonest due first, undated items last.
 4. Then tell me who has ghosted me: applications with no contact in 21+ days (use the ghosted list from get_summary; if it's empty, say so in one line).
-5. Keep it short: counts first (total tracked, waiting on me, overdue), then the lists. No preamble, no advice I didn't ask for.
+5. Keep it short: counts first (total tracked, waiting on me), then the lists. No preamble, no advice I didn't ask for.
 
 Rules: this is read-only. Never send email, never apply to anything, never contact a recruiter.`;
 }

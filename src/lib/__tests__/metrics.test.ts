@@ -69,8 +69,11 @@ describe("summaries", () => {
     expect(s.interviews).toBe(2);
     expect(s.offers).toBe(1);
     expect(s.ghosted).toBe(1);
-    expect(s.actions).toBe(1);
-    expect(s.overdue).toBe(1);
+    // The Data Analyst OA was due Nov 4, before TODAY: an expired
+    // assessment is closed-window work, so it counts as neither waiting
+    // nor overdue. The dashboard points at what can still be done.
+    expect(s.actions).toBe(0);
+    expect(s.overdue).toBe(0);
     expect(s.responseRate).toBeCloseTo(0.75);
     expect(s.thisWeek).toBe(2); // Nov 3, plus the Data Analyst row defaulting to today
   });
@@ -105,12 +108,22 @@ describe("summaries", () => {
     expect(w[6]).toMatchObject({ start: "2026-09-28", other: 1, tech: 0 }); // the barista role, Oct 1
   });
 
-  it("puts overdue actions first and actions above everything in the table", () => {
+  it("puts the soonest actionable action first and drops expired assessments from the queue", () => {
     const later = app({ company: "Later", action_needed: "Reply", action_due: "2026-11-20" });
     const undated = app({ company: "Undated", action_needed: "Something" });
-    const q = actionQueue([undated, later, ...apps]);
-    expect(q.map((a) => a.company)).toEqual(["Acme", "Later", "Undated"]);
+    const q = actionQueue([undated, later, ...apps], TODAY);
+    // The expired OA in `apps` (due Nov 4) is gone; what remains is
+    // ordered by what can still be done soonest.
+    expect(q.map((a) => a.company)).toEqual(["Later", "Undated"]);
     expect(sortForTable([...apps, later])[0].action_needed).not.toBe("");
+  });
+
+  it("still counts an overdue action that can be done late", () => {
+    const reply = app({ company: "ReplyCo", status: "Interview Invited", action_needed: "Reply to the recruiter", action_due: "2026-11-04" });
+    const s = summarize([reply], TODAY, 21);
+    expect(s.actions).toBe(1);
+    expect(s.overdue).toBe(1);
+    expect(actionQueue([reply], TODAY).map((a) => a.company)).toEqual(["ReplyCo"]);
   });
 
   it("filters and searches", () => {

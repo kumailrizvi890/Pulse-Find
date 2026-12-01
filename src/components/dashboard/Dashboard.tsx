@@ -98,9 +98,9 @@ export function Dashboard({ store, banner, headerActions, extras, userId, openGe
   };
 
   const sum = useMemo(() => summarize(apps, today, settings.ghost_days), [apps, today, settings.ghost_days]);
-  const queue = useMemo(() => actionQueue(apps), [apps]);
+  const queue = useMemo(() => actionQueue(apps, today), [apps, today]);
   const steps = useMemo(() => funnel(apps), [apps]);
-  const rows = useMemo(() => sortForTable(applyFilter(apps, filter, today, settings.ghost_days, query, status)), [apps, filter, today, settings.ghost_days, query, status]);
+  const rows = useMemo(() => sortForTable(applyFilter(apps, filter, today, settings.ghost_days, query, status), today), [apps, filter, today, settings.ghost_days, query, status]);
   const counts = useMemo(
     () => Object.fromEntries(FILTERS.map((f) => [f.id, applyFilter(apps, f.id, today, settings.ghost_days).length])) as Record<Filter, number>,
     [apps, today, settings.ghost_days],

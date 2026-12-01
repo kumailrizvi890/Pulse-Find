@@ -2,7 +2,9 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import { STATUSES, TRACKS, type Application, type ApplicationInput, type TrackerEvent } from "@/lib/types";
-import { btn, field, fmtDate } from "./ui";
+import { proctoringInfo } from "@/lib/proctoring";
+import { applicationTimeline } from "@/lib/timeline";
+import { btn, field, fmtDate, Tag } from "./ui";
 
 type Props = {
   open: boolean;
@@ -37,7 +39,8 @@ export function ApplicationDrawer({ initial, editing, events, onClose, onSave, o
   }, [onClose]);
 
   const set = <K extends keyof ApplicationInput>(k: K, val: ApplicationInput[K]) => setV((p) => ({ ...p, [k]: val }));
-  const history = editing ? events.filter((e) => e.application_id === editing.id).slice(0, 8) : [];
+  const timeline = editing ? applicationTimeline(editing, events).slice(-10) : [];
+  const proctoring = proctoringInfo(v);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -123,9 +126,26 @@ export function ApplicationDrawer({ initial, editing, events, onClose, onSave, o
           <Row label="Link (posting or email)" htmlFor="f-link">
             <input id="f-link" type="url" inputMode="url" className={field} value={v.link} onChange={(e) => set("link", e.target.value)} placeholder="https://" maxLength={2000} />
           </Row>
-          <Row label="Notes" htmlFor="f-notes">
-            <textarea id="f-notes" rows={3} className={field} value={v.notes} onChange={(e) => set("notes", e.target.value)} maxLength={4000} />
+          <Row label="Application Summary" htmlFor="f-notes">
+            <textarea id="f-notes" rows={3} className={field} value={v.notes} onChange={(e) => set("notes", e.target.value)} placeholder="The short story of this application: where it stands and what matters about it" maxLength={4000} />
           </Row>
+
+          {proctoring && (
+            <section aria-label="Proctoring" className="rounded-xl border border-line bg-surface-2/60 p-3">
+              <div className="mb-1.5 flex items-center gap-2">
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-faint">Proctoring</h3>
+                <Tag tone={proctoring.level === "Proctored" ? "danger" : proctoring.level === "Monitored" ? "warn" : "muted"}>{proctoring.level}</Tag>
+              </div>
+              <p className="text-sm text-muted">{proctoring.summary}</p>
+              {proctoring.signals.length > 0 && (
+                <ul className="mt-2 flex flex-wrap gap-1.5">
+                  {proctoring.signals.map((s) => (
+                    <li key={s}><Tag tone="muted">{s}</Tag></li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          )}
 
           <div className="flex items-center justify-between gap-2 border-t border-line pt-4">
             {editing ? (
@@ -142,14 +162,14 @@ export function ApplicationDrawer({ initial, editing, events, onClose, onSave, o
           </div>
           {error && <p role="alert" className="rounded-lg bg-danger-soft px-3 py-2 text-sm text-danger">{error}</p>}
 
-          {history.length > 0 && (
+          {timeline.length > 0 && (
             <div>
               <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-faint">History</h3>
               <ul className="flex flex-col gap-1.5 text-sm">
-                {history.map((h) => (
-                  <li key={h.id} className="grid grid-cols-[64px_minmax(0,1fr)] gap-2">
-                    <span className="tnum font-mono text-xs text-faint">{fmtDate(h.event_date)}</span>
-                    <span><b className="font-medium">{h.kind}</b>{h.details && <span className="text-muted"> · {h.details}</span>}</span>
+                {timeline.map((h, i) => (
+                  <li key={`${h.date}-${h.label}-${i}`} className="grid grid-cols-[64px_minmax(0,1fr)] gap-2">
+                    <span className="tnum font-mono text-xs text-faint">{fmtDate(h.date)}</span>
+                    <span><b className="font-medium">{h.label}</b>{h.details && <span className="text-muted"> · {h.details}</span>}</span>
                   </li>
                 ))}
               </ul>

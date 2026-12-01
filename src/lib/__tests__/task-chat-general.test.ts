@@ -154,7 +154,7 @@ describe("general chat greeting", () => {
 describe("answerGeneralQuestion", () => {
   it("lists what is waiting, soonest first", () => {
     const a = answerGeneralQuestion("What is waiting on me?", ctx());
-    expect(a.text).toContain("1 thing waiting on you");
+    expect(a.text).toContain("Here is what is actually still yours to do, 1 thing");
     expect(a.text).toContain("Northwind Labs");
     expect(a.text).toContain("Finish the HackerRank");
     expect(a.text).toContain("in 5 days");
@@ -368,6 +368,41 @@ describe("answerGeneralQuestion", () => {
   it("answers help and greetings warmly", () => {
     expect(answerGeneralQuestion("hi", ctx()).text).toContain("Hi, I'm Pulse");
     expect(answerGeneralQuestion("help", ctx()).text).toContain("Happy to help");
+  });
+});
+
+describe("expired assessment questions", () => {
+  const expiredCtx = (): GeneralChatContext => ctx({
+    apps: [
+      ...APPS,
+      {
+        id: "app-x1", company: "OldCorp", role: "SWE Intern", track: "Internship", status: "OA Received",
+        date_applied: "2026-10-20", last_contact: "2026-10-22", oa_received: true, interviews_done: 0,
+        latest_update: "", link: "", notes: "",
+        action_needed: "Complete the coding assessment", action_due: "2026-11-03",
+      },
+      {
+        id: "app-x2", company: "LateForm", role: "SWE Intern", track: "Internship", status: "Incomplete",
+        date_applied: "2026-11-01", last_contact: "2026-11-02", oa_received: false, interviews_done: 0,
+        latest_update: "", link: "", notes: "",
+        action_needed: "Verify parsed work history on the candidate profile", action_due: "2026-11-03",
+      },
+    ],
+  });
+
+  it("answers why there are so many expired ones instead of dumping the list", () => {
+    const a = answerGeneralQuestion("Why do i have so many waiting on yous that have already expired", expiredCtx());
+    expect(a.text).toContain("1 of those are assessments whose window already closed");
+    expect(a.text).toContain("not dead, just late");
+    expect(a.text).toContain("Northwind Labs");
+    expect(a.text).not.toContain("OldCorp:");
+    expect(a.text).not.toContain("—");
+  });
+
+  it("keeps expired assessments out of the plain waiting list too", () => {
+    const a = answerGeneralQuestion("what is waiting on me", expiredCtx());
+    expect(a.text).not.toContain("OldCorp");
+    expect(a.text).toContain("Expired assessments are already off this list");
   });
 });
 

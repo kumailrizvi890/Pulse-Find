@@ -191,12 +191,16 @@ describe("wiring", () => {
     // The hero carried no h1 from Nov 24 2026 until the Weeks 1-3 pass
     // added back exactly one outcome headline as plain DOM text.
     expect(hero).toContain("Never miss an assessment deadline.");
-    expect(hero).toContain("<PulseBear3D followScroll bleedLeft />");
+    expect(hero).toContain("<BearComp followScroll bleedLeft />");
   });
 
   it("loads three.js only in the lazy Pulse chunk, never in first paint", () => {
-    expect(hero).toContain('dynamic(() => import("./PulseBear3D")');
-    expect(hero).toContain("ssr: false");
+    // The chunk loads through a manual dynamic import in an effect
+    // (client component, so it never runs during SSR), with retries:
+    // a failed fetch used to strand the still placeholder bear.
+    expect(hero).toContain('import("./PulseBear3D")');
+    expect(hero).toContain("tries <= 3");
+    expect(hero).not.toContain("next/dynamic");
     expect(hero).not.toContain('from "three"');
     expect(home).not.toContain("three");
     expect(bear).toContain('from "three"');
@@ -208,6 +212,10 @@ describe("wiring", () => {
     expect(bear).toContain("visibilitychange");
     expect(bear).toContain("prefers-reduced-motion");
     expect(bear).toContain("webglcontextlost");
+    // A lost context recovers (restore listener, then a bounded
+    // fresh-canvas remount) instead of stranding the still bear.
+    expect(bear).toContain("webglcontextrestored");
+    expect(bear).toContain("MAX_RECOVERIES");
     expect(bear).toContain("<PulseSprite");
     expect(bear).toContain("renderer.dispose()");
     expect(bear).toMatch(/tier === "full" \? 1\.5 : 1\.25/);

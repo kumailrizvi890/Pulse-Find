@@ -85,6 +85,6 @@ describe("dashboard table sort gets one line of explanation", () => {
     // The sort itself is untouched: waiting items first, then most
     // recent contact, exactly as sortForTable has always done it.
     expect(metrics).toContain("Default table order: things waiting on you first, then most recent contact.");
-    expect(dashboard).toContain("sortForTable(applyFilter(apps, filter, today, settings.ghost_days, query, status))");
+    expect(dashboard).toContain("sortForTable(applyFilter(apps, filter, today, settings.ghost_days, query, status), today)");
   });
 });

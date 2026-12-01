@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { deviceTier, mulberry32 } from "@/lib/hero-crazy";
@@ -39,14 +39,23 @@ import { buildPulse } from "./pulse-bear-scene";
 // A `pulse:greet` window event replays the greeting.
 //
 // This module and the scene module are the only places three.js is
-// imported, and they are only loaded through next/dynamic with
-// ssr: false, so three never ships in the first paint. Paused
+// imported, and they are only loaded through HeroCrazy's lazy
+// dynamic import (client-side only, with retries), so three never
+// ships in the first paint. Paused
 // off-screen and on tab-hide, DPR capped, a still frame under reduced
 // motion, a pre-rendered Pulse (PulseSprite) if WebGL is unavailable.
 
 /** The fly-in: starts after a beat, lasts FLY_S seconds. */
 const FLY_DELAY = 0.15;
 const FLY_S = 1.5;
+
+/**
+ * Recovery budget for a failed 3D start (Nov 30 2026): a refused
+ * WebGL context or a lost one is usually transient, so the scene
+ * remounts on a fresh canvas up to this many times before the still
+ * bear takes over for good.
+ */
+const MAX_RECOVERIES = 2;
 
 export interface PulseBear3DProps {
   /** Shift Pulse right by this fraction of the visible width (0 = centred). */
@@ -67,6 +76,21 @@ export default function PulseBear3D({ offsetX = 0, followScroll = false, bleedLe
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [failed, setFailed] = useState(false);
   const [ready, setReady] = useState(false);
+  const [mountKey, setMountKey] = useState(0);
+  const recoveriesRef = useRef(0);
+  // Remount the scene on a fresh canvas element (a canvas that lost
+  // its context can never hand out a new one, so the element itself
+  // has to be replaced). Bounded: past MAX_RECOVERIES the still bear
+  // takes over instead of looping forever.
+  const recover = useCallback(() => {
+    if (recoveriesRef.current >= MAX_RECOVERIES) {
+      setFailed(true);
+      return;
+    }
+    recoveriesRef.current += 1;
+    setReady(false);
+    setMountKey((k) => k + 1);
+  }, []);
   const [line, setLine] = useState<{ text: string; id: number } | null>(null);
 
   useEffect(() => {
@@ -87,7 +111,10 @@ export default function PulseBear3D({ offsetX = 0, followScroll = false, bleedLe
     try {
       renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: "high-performance" });
     } catch {
-      queueMicrotask(() => setFailed(true));
+      // A refused context is usually transient (the GPU is busy, or
+      // too many live WebGL contexts across tabs): remount on a fresh
+      // canvas before giving up to the still bear.
+      queueMicrotask(recover);
       return;
     }
     // DPR capped at 1.5 (1.25 on lite): the fur is soft, so the extra
@@ -414,12 +441,27 @@ export default function PulseBear3D({ offsetX = 0, followScroll = false, bleedLe
       schedule();
     };
     document.addEventListener("visibilitychange", onVis);
+    // Context loss used to be a one-way door to the still bear for
+    // the whole session (Nov 30 2026 fix). It is usually transient
+    // (GPU reset, tab pressure), and the preventDefault here is
+    // exactly what lets the browser restore the context, so pause
+    // and wait for the restore; only if it never comes back does the
+    // scene remount on a fresh canvas, via recover.
+    let lostTimer = 0;
     const onLost = (e: Event) => {
       e.preventDefault();
       cancelled = true;
-      setFailed(true);
+      lostTimer = window.setTimeout(recover, 3000);
+    };
+    const onRestored = () => {
+      window.clearTimeout(lostTimer);
+      cancelled = false;
+      lastNow = 0;
+      firstFrame = true;
+      schedule();
     };
     canvas.addEventListener("webglcontextlost", onLost);
+    canvas.addEventListener("webglcontextrestored", onRestored);
 
     function tick(now: number) {
       raf = 0;
@@ -539,12 +581,14 @@ export default function PulseBear3D({ offsetX = 0, followScroll = false, bleedLe
       canvas.removeEventListener("pointerup", onUp);
       canvas.removeEventListener("pointercancel", onCancel);
       canvas.removeEventListener("webglcontextlost", onLost);
+      canvas.removeEventListener("webglcontextrestored", onRestored);
+      window.clearTimeout(lostTimer);
       rig.dispose();
       envTex.dispose();
       pmrem.dispose();
       renderer.dispose();
     };
-  }, [offsetX, followScroll, bleedLeft]);
+  }, [offsetX, followScroll, bleedLeft, mountKey, recover]);
 
   return (
     <div ref={wrapRef} className={`pulse-bear ${ready ? "is-ready" : ""} ${className ?? ""}`}>
@@ -554,6 +598,7 @@ export default function PulseBear3D({ offsetX = 0, followScroll = false, bleedLe
         </div>
       ) : (
         <canvas
+          key={mountKey}
           ref={canvasRef}
           className="pulse-bear-canvas"
           role="img"

@@ -11,7 +11,7 @@
  * "Try again" button.
  */
 
-const CACHE = "pulse-find-static-v1";
+const CACHE = "pulse-find-static-v2";
 const PRECACHE = [
   "/manifest.webmanifest",
   "/icons/icon-192.png",

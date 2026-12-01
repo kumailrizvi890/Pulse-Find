@@ -42,7 +42,7 @@ describe("demo numbers the demo still renders (fictional seed data)", () => {
   it("pins the waiting queue and ghosted order the demo shows", () => {
     const today = todayISO();
     const apps = demoApplications(today);
-    expect(actionQueue(apps).slice(0, 3).map((a) => a.company)).toEqual([
+    expect(actionQueue(apps, today).slice(0, 3).map((a) => a.company)).toEqual([
       "Copperline",
       "Northwind Labs",
       "Oakline Coffee",

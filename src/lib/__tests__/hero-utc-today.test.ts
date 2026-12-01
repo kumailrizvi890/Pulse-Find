@@ -37,7 +37,7 @@ describe("hero preview values do not depend on which day seeds them", () => {
   const rendered = (today: string) => {
     const apps = demoApplications(today);
     const sum = summarize(apps, today, 21);
-    const queue = actionQueue(apps)
+    const queue = actionQueue(apps, today)
       .slice(0, 3)
       .map((a) => {
         const d = a.action_due ? daysBetween(today, a.action_due) : null;

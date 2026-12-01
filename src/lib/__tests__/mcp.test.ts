@@ -83,11 +83,11 @@ describe("MCP tools", () => {
 
     const r2 = await call(s, "process_job_email", {
       from: "Roblox <noreply@hackerrank.com>", subject: "Roblox: complete your HackerRank assessment",
-      body: "Please complete the online assessment. The link expires in 7 days.", date: "2026-11-02", message_id: "m2",
+      body: "Please complete the online assessment. The link expires in 7 days.", date: "2026-11-28", message_id: "m2",
     });
     expect(r2.result.structuredContent.result).toBe("updated");
     const roblox = s.apps.find((a) => a.company === "Roblox")!;
-    expect(roblox).toMatchObject({ status: "OA Received", oa_received: true, action_due: "2026-11-09", last_contact: "2026-11-02" });
+    expect(roblox).toMatchObject({ status: "OA Received", oa_received: true, action_due: "2026-12-05", last_contact: "2026-11-28" });
 
     // same email again is a no-op
     const dup = await call(s, "process_job_email", { from: "Roblox <noreply@hackerrank.com>", subject: "x", body: "y", message_id: "m2" });

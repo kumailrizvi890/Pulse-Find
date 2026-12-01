@@ -8,7 +8,7 @@ export function HeroPreview() {
   const today = todayISO();
   const apps = demoApplications(today);
   const sum = summarize(apps, today, 21);
-  const queue = actionQueue(apps).slice(0, 3);
+  const queue = actionQueue(apps, today).slice(0, 3);
   return (
     <div className="relative min-w-0 rounded-[22px] border border-line bg-surface p-4 shadow-panel sm:p-5" aria-label="Preview of the Pulse Find dashboard with sample data">
       <div className="mb-3 flex items-center justify-between">

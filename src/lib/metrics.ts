@@ -71,6 +71,31 @@ export const reachedOA = (a: Application) => a.oa_received || OA_STAGE.includes(
 export const hasOA = (a: Application) => a.oa_received || OA_STAGE.includes(a.status);
 export const hasAction = (a: Application) => a.action_needed.trim().length > 0;
 
+const ASSESSMENT_WORDS = /assessment|hackerrank|code ?signal|codility|glider|karat|challenge|coding test|online test|\bexam\b|\boa\b/i;
+
+/** True when the pending action is an assessment: work with a hard deadline. */
+export function isAssessmentAction(a: Application): boolean {
+  return a.status === "OA Received" || ASSESSMENT_WORDS.test(a.action_needed);
+}
+
+/**
+ * An assessment whose due date has passed. The window is closed and the
+ * link is dead, so there is nothing left to do: it leaves the waiting
+ * queue and the waiting/overdue counts instead of sitting at the top of
+ * the dashboard as something missed. Other actions (a recruiter reply,
+ * an unfinished form) can still be done late, so only assessments expire
+ * this way. The application row itself is untouched; only the surfacing
+ * changes, and the dashboard stays pointed at what can still be done.
+ */
+export function isExpiredAssessment(a: Application, today: ISODate): boolean {
+  return hasAction(a) && a.action_due !== null && a.action_due < today && isAssessmentAction(a);
+}
+
+/** Has an action the user can still act on. */
+export function isActionable(a: Application, today: ISODate): boolean {
+  return hasAction(a) && !isExpiredAssessment(a, today);
+}
+
 /**
  * Response rate, one definition everywhere. An application counts as
  * responded once its status moved forward from the starting state — any
@@ -164,8 +189,8 @@ export function summarize(apps: Application[], today: ISODate, ghostDays: number
     offers: apps.filter((a) => OFFER_STAGE.includes(a.status)).length,
     rejected: apps.filter((a) => a.status === "Rejected").length,
     ghosted: apps.filter((a) => followUp(a, today, ghostDays) === "ghosted").length,
-    actions: apps.filter(hasAction).length,
-    overdue: apps.filter((a) => hasAction(a) && a.action_due && a.action_due < today).length,
+    actions: apps.filter((a) => isActionable(a, today)).length,
+    overdue: apps.filter((a) => isActionable(a, today) && a.action_due && a.action_due < today).length,
   };
 }
 
@@ -264,10 +289,14 @@ export function monthly(apps: Application[], today: ISODate, months = 12): Month
   return buckets;
 }
 
-/** Applications that need the user, soonest deadline first, undated after dated. */
-export function actionQueue(apps: Application[]): Application[] {
+/**
+ * Applications that still need the user, soonest deadline first, undated
+ * after dated. Expired assessments are left out (see isExpiredAssessment):
+ * the queue leads with what can still be done, not what was missed.
+ */
+export function actionQueue(apps: Application[], today: ISODate): Application[] {
   return apps
-    .filter(hasAction)
+    .filter((a) => isActionable(a, today))
     .sort((a, b) => (a.action_due ?? "9999") .localeCompare(b.action_due ?? "9999") || a.company.localeCompare(b.company));
 }
 
@@ -345,7 +374,7 @@ export function applyFilter(apps: Application[], f: Filter, today: ISODate, ghos
       if (!words.every((w) => hay.includes(w))) return false;
     }
     switch (f) {
-      case "action": return hasAction(a);
+      case "action": return isActionable(a, today);
       case "tech": return isTechRole(a.role);
       case "active": return !CLOSED.includes(a.status);
       case "ghosted": return followUp(a, today, ghostDays) === "ghosted";
@@ -355,11 +384,11 @@ export function applyFilter(apps: Application[], f: Filter, today: ISODate, ghos
   });
 }
 
-/** Default table order: things waiting on you first, then most recent contact. */
-export function sortForTable(apps: Application[]): Application[] {
+/** Default table order: things waiting on you first, then most recent contact. (Expired assessments no longer count as waiting: see isExpiredAssessment.) */
+export function sortForTable(apps: Application[], today: ISODate = todayISO()): Application[] {
   return [...apps].sort(
     (a, b) =>
-      Number(hasAction(b)) - Number(hasAction(a)) ||
+      Number(isActionable(b, today)) - Number(isActionable(a, today)) ||
       (b.last_contact ?? "").localeCompare(a.last_contact ?? "") ||
       a.company.localeCompare(b.company),
   );

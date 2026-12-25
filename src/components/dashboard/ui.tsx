@@ -25,7 +25,7 @@ export const field =
 
 export function Panel({ title, hint, action, children, className, dataTour }: { title?: string; hint?: string; action?: ReactNode; children: ReactNode; className?: string; dataTour?: string }) {
   return (
-    <section data-tour={dataTour} className={cx("min-w-0 rounded-2xl border border-line bg-surface p-4 shadow-panel sm:p-5", className)}>
+    <section data-tour={dataTour} className={cx("pf-glass-panel min-w-0 rounded-2xl border border-line bg-surface p-4 shadow-panel sm:p-5", className)}>
       {(title || action) && (
         <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
           <div className="min-w-0">

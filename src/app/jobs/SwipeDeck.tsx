@@ -165,7 +165,7 @@ export function SwipeDeck({ queue, loading, onDecide, onUndo, canUndo, emptyText
                   : dragging ? undefined : `transform ${SNAP_BACK_MS}ms ease-out, opacity ${SNAP_BACK_MS}ms ease-out`,
               }}
               className={cx(
-                "absolute inset-0 flex flex-col items-center rounded-3xl border border-line bg-surface p-6 text-center shadow-panel",
+                "pf-swipe-glass absolute inset-0 flex flex-col items-center rounded-3xl border border-line bg-surface p-6 text-center shadow-panel",
                 "cursor-grab touch-none active:cursor-grabbing motion-reduce:transition-none",
               )}
               onPointerDown={(e) => {
